@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="wasali-build" content="wz-driver-2026-12-23-5">
+<meta name="wasali-build" content="wz-driver-2026-12-23-6">
 <meta name="theme-color" content="#FB6410">
 <title>وصلي — طلبات المندوب</title>
 <style>
@@ -829,15 +829,21 @@ window.WZDB = (function(){
   if (window.WZDB) WZDB.orders().then(function(l){ if (l) { DBLIST = l; paintAll(); } });
   function seed(){ /* nothing invented: the courier sees only real orders */ }
   seed();
+  var LIVE_STATES = ['confirmed', 'preparing', 'picked_up', 'on_the_way', 'arrived'];
+  function mine(o){ return !!(o.courier || o.driver); }
   function incoming(){
+    // the pool the database offers a courier: confirmed and nobody has it yet
     return all().filter(function(o){
-      return (o.status === 'pending_payment' || o.status === 'confirmed' || o.status === 'pending_transfer')
-             && !o.driver;
+      var st = o.dbStatus || o.status || '';
+      return (st === 'confirmed' || st === 'pending_payment' || st === 'pending_transfer') && !mine(o);
     });
   }
   function current(){
-    var l = all().filter(function(o){ return o.driver && o.driverStage !== 'delivered'; });
-    return l[0] || null;
+    var l = all().filter(function(o){
+      var st = o.dbStatus || o.status || '';
+      return mine(o) && (LIVE_STATES.indexOf(st) !== -1 || st === 'delivered');
+    });
+    return l.filter(function(o){ return (o.dbStatus || o.status) !== 'delivered'; })[0] || null;
   }
   function paintIncoming(){
     var box = $('#incoming'), list = incoming();
@@ -850,15 +856,24 @@ window.WZDB = (function(){
         '<span class="icard__w">' + (window.CLOCK || '') + 'قبل ٣ دقايق</span></div>' +
         '<p class="irow"><span>من:</span><b>' + (o.from || '—') + '</b></p>' +
         '<p class="irow"><span>إلى:</span><b>' + (o.to || '—') + '</b></p>' +
-        '<p class="icard__d">' + '١٢ دقيقة • ٢.٤ كم' + '</p>' +
-        '<button class="iaccept" type="button" data-accept="' + o.id + '">اقبل الطلب <span style="display:inline-flex">' + '‹' + '</span></button>' +
+        (o.price ? '<p class="icard__d">سعر التوصيل ' + ar(o.price) + ' ج</p>' : '') +
+        '<button class="iaccept" type="button" data-accept="' + o.id + '" data-uuid="' + (o.uuid || '') + '">اقبل الطلب <span style="display:inline-flex">' + '‹' + '</span></button>' +
       '</div>';
     }).join('');
     [].forEach.call(box.querySelectorAll('[data-accept]'), function(b){
       b.addEventListener('click', function(){
         var id = b.getAttribute('data-accept');
-        if (window.WZ) WZ.patch(id, { driver: 'أحمد محمود', driverStage: 'accepted', status: 'confirmed' });
-        toast('قبلت الطلب، يلا نبدأ'); paintAll();
+        var uuid = b.getAttribute('data-uuid') || id;
+        if (!window.WZDB) { toast('محتاج نتصل بالسيرفر الأول'); return; }
+        b.disabled = true;
+        WZDB.me().then(function(me){
+          if (!me) { toast('سجّل دخولك تاني'); b.disabled = false; return; }
+          return WZDB.sb.from('orders').update({ courier_id: me.id }).eq('id', uuid).select().single().then(function(r){
+            if (r.error) { toast('مقدرناش نقبل الطلب — ' + (r.error.message || 'جرب تاني')); b.disabled = false; return; }
+            toast('قبلت الطلب، يلا نبدأ');
+            if (window.__wzReload) window.__wzReload(); else paintAll();
+          });
+        }, function(){ toast('مشكلة في الاتصال — جرب تاني'); b.disabled = false; });
       });
     });
   }
