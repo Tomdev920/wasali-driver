@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="wasali-build" content="wz-driver-2026-12-24-5">
+<meta name="wasali-build" content="wz-driver-2026-12-24-6">
 <meta name="theme-color" content="#FB6410">
 <title>وصلي — طلبات المندوب</title>
 <style>
@@ -1128,7 +1128,7 @@ window.WZDB = (function(){
     var key = lat.toFixed(3) + ',' + lng.toFixed(3) + '>' + to[0].toFixed(3) + ',' + to[1].toFixed(3);
     var done = function(res){
       dEta.busy = false;
-      var kmTxt = arE(Math.round((res.m / 1000) * 10) / 10) + ' كم';
+      var kmTxt = res.m < 100 ? 'أقل من ١٠٠ متر' : arE(Math.round((res.m / 1000) * 10) / 10) + ' كم';
       var minTxt;
       if (res.sec < 60) minTxt = 'أقل من دقيقة';
       else {
