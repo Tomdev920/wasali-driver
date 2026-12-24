@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-    <meta name="wasali-build" content="driver-local">
+    <meta name="wasali-build" content="driver-login-2">
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>وصلي — دخول المندوب</title>
@@ -394,11 +394,26 @@ body { font-family: 'Cairo Wd', 'Cairo', system-ui, sans-serif; }
                     </span>
                     <span class="wd-field__body">
                         <span class="wd-field__label">كود المندوب</span>
-                        <input class="wd-field__input" type="password" inputmode="numeric" placeholder="••••••" aria-label="كود المندوب">
+                        <input class="wd-field__input" id="drvCode" type="text" autocomplete="off" autocapitalize="characters" placeholder="WSL-DRV-2026" aria-label="كود المندوب">
                     </span>
                 </label>
 
-                <button type="button" class="wd-submit" data-in style="--d:270ms">
+
+                <label class="wd-field" data-in style="--d:240ms">
+                    <span class="wd-field__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="4.5" y="10" width="15" height="9.5" rx="2.4"></rect><path d="M8.2 10V7.6a3.8 3.8 0 0 1 7.6 0V10"></path>
+                        </svg>
+                    </span>
+                    <span class="wd-field__body">
+                        <span class="wd-field__label">الباسورد</span>
+                        <input class="wd-field__input" id="drvPass" type="password" autocomplete="current-password" placeholder="••••••••" aria-label="الباسورد">
+                    </span>
+                </label>
+
+                <p class="wd-msg" id="drvMsg" role="status" style="min-height:18px;font-size:12.5px;font-weight:800;color:#B3261E;text-align:center;margin:2px 0 0"></p>
+
+                <button type="button" class="wd-submit" data-in style="--d:270ms" id="drvLogin">
                     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"></path><path d="M11 18l-6-6 6-6"></path></svg>
                     <span>دخول</span>
                 </button>
@@ -437,6 +452,45 @@ body { font-family: 'Cairo Wd', 'Cairo', system-ui, sans-serif; }
     if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
     if (window.ResizeObserver) { new ResizeObserver(function () { fit(); }).observe(card); }
     fit();
+})();
+</script>
+
+<script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+(function(){
+  var SB = 'https://ujqfrnwrjytbzgaufjmj.supabase.co';
+  var KEY = 'sb_publishable_02_oQzbVaGuwcjcVIrEikQ_9LYFG_FB';
+  var btn = document.getElementById('drvLogin');
+  var codeEl = document.getElementById('drvCode');
+  var passEl = document.getElementById('drvPass');
+  var msg = document.getElementById('drvMsg');
+  if (!btn || !codeEl || !passEl) return;
+  function say(t){ if (msg) msg.textContent = t; }
+  var sb = null;
+  try { if (window.supabase) sb = window.supabase.createClient(SB, KEY); } catch(e) {}
+
+  function go(){
+    var code = String(codeEl.value || '').trim();
+    var pass = String(passEl.value || '');
+    if (!code) { say('اكتب كود المندوب'); codeEl.focus(); return; }
+    if (!pass) { say('اكتب الباسورد'); passEl.focus(); return; }
+    if (!sb) { say('مش قادرين نحمّل صفحة الدخول، حدّث الصفحة وجرب'); return; }
+    btn.disabled = true; say('بندخّلك…');
+    fetch(SB + '/rest/v1/rpc/courier_email_by_code', {
+      method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_code: code })
+    }).then(function(r){ return r.json(); }).then(function(email){
+      if (!email || typeof email !== 'string') { btn.disabled = false; say('الكود غلط — راجع الكود اللي وصلك من الإدارة'); return; }
+      return sb.auth.signInWithPassword({ email: email, password: pass }).then(function(res){
+        if (res && res.error) { btn.disabled = false; say('الباسورد غلط'); return; }
+        say('');
+        location.replace('driver.html');
+      }, function(){ btn.disabled = false; say('مشكلة في الاتصال — جرب تاني'); });
+    }).catch(function(){ btn.disabled = false; say('مشكلة في الاتصال — جرب تاني'); });
+  }
+  btn.addEventListener('click', go);
+  passEl.addEventListener('keydown', function(e){ if (e.key === 'Enter') go(); });
+  codeEl.addEventListener('keydown', function(e){ if (e.key === 'Enter') passEl.focus(); });
 })();
 </script>
 </body>
