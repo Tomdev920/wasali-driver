@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="wasali-build" content="wz-driver-2026-12-23-8">
+<meta name="wasali-build" content="wz-driver-2026-12-23-9">
 <meta name="theme-color" content="#FB6410">
 <title>وصلي — طلبات المندوب</title>
 <style>
@@ -482,6 +482,22 @@ h1,h2,h3,p{margin:0}
       <div class="dstat"><span class="dstat__ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.6" y="6.4" width="18.8" height="11.2" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6.2 9.4v5.2M17.8 9.4v5.2"/></svg></span><div><p class="dstat__v" id="stCash">٠ ج</p><p class="dstat__l">كاش للتسليم</p></div></div>
     </div>
 
+    <section id="account" hidden>
+      <div class="dacct">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px">
+          <h2 class="dacct__h" style="margin:0">حسابي</h2>
+          <button type="button" id="accBack" style="border:0;background:none;color:#FC6C3C;font-family:inherit;font-weight:800;font-size:13px;cursor:pointer">رجوع للطلبات</button>
+        </div>
+        <div class="dacct__row"><span>الاسم</span><b id="accName">—</b></div>
+        <div class="dacct__row"><span>الموبايل</span><b id="accPhone">—</b></div>
+        <div class="dacct__row"><span>كود المندوب</span><b id="accCode">—</b></div>
+        <div class="dacct__row"><span>حالة الحساب</span><b id="accAvail">—</b></div>
+        <div class="dacct__row" style="border-bottom:0"><span>استقبال الطلبات</span><button type="button" id="accAvailBtn" class="dacct__out" style="width:auto;min-height:38px;margin:0;padding:0 14px;border-color:#F3D9C9;background:#FFF7F1;color:#B4561F">تبديل</button></div>
+        <p class="dacct__hint">الكود ده هو اللي بتدخل بيه على صفحة المندوب، لو نسيته كلّم الإدارة.</p>
+        <button type="button" class="dacct__out" id="drvSignOut">تسجيل الخروج</button>
+      </div>
+    </section>
+
     <div class="dgrid">
       <div id="current">
         <h2 class="dcol__h">الطلب الحالي</h2>
@@ -588,7 +604,26 @@ window.WZDB = (function(){
   var URL = 'https://ujqfrnwrjytbzgaufjmj.supabase.co';
   var KEY = 'sb_publishable_02_oQzbVaGuwcjcVIrEikQ_9LYFG_FB';
   var sb = null;
-  try { if (window.supabase && supabase.createClient) sb = supabase.createClient(URL, KEY); } catch(e) {}
+  function make(){ try { if (window.supabase && supabase.createClient) { sb = supabase.createClient(URL, KEY); } } catch(e) {} return sb; }
+  make();
+  // The SDK can arrive late or from a flaky host: wait for it and fall back to a second host
+  // instead of leaving every read returning null for the life of the page.
+  var ready = new Promise(function(res){
+    if (make()) return res(sb);
+    var tries = 0;
+    var t = setInterval(function(){
+      if (make()) { clearInterval(t); return res(sb); }
+      tries++;
+      if (tries === 8) {
+        try {
+          var el = document.createElement('script');
+          el.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';
+          document.head.appendChild(el);
+        } catch(e) {}
+      }
+      if (tries > 80) { clearInterval(t); res(null); }
+    }, 250);
+  });
   var cache = { user: null, role: 'customer' };
   var lastErr = '';
   function lastError(){ return lastErr; }
@@ -599,8 +634,9 @@ window.WZDB = (function(){
   function dbStatus(s){ return TO_DB[s] || s; }
 
   async function session(){
-    if (!sb) return null;
-    try { var r = await sb.auth.getSession(); var s = r && r.data && r.data.session; return s || null; } catch(e){ return null; }
+    var c = sb || await ready;
+    if (!c) return null;
+    try { var r = await c.auth.getSession(); var s = r && r.data && r.data.session; return s || null; } catch(e){ return null; }
   }
   async function me(){
     var s = await session();
@@ -609,7 +645,8 @@ window.WZDB = (function(){
     var role = ((s.user.user_metadata && (s.user.user_metadata.role || s.user.user_metadata.user_role)) || '').toLowerCase();
     if (!role) {
       try {
-        var p = await sb.from('profiles').select('role,full_name,phone').eq('id', s.user.id).maybeSingle();
+        var c0 = sb || await ready;
+        var p = c0 ? await c0.from('profiles').select('role,full_name,phone').eq('id', s.user.id).maybeSingle() : null;
         if (p && p.data) { role = (p.data.role || '').toLowerCase(); cache.profile = p.data; }
       } catch(e) {}
     }
@@ -642,8 +679,15 @@ window.WZDB = (function(){
   }
 
   async function orders(){
-    var u = await me(); if (!u) return null;
-    var q = sb.from('orders').select('*').order('created_at', { ascending: false }).limit(60);
+    var u = await me();
+    // on a cold page load the session may still be restoring: never report "no orders" for that
+    for (var i = 0; i < 8 && !u; i++) {
+      await new Promise(function(r){ setTimeout(r, 400); });
+      u = await me();
+    }
+    if (!u) return null;
+    var c = sb || await ready; if (!c) return null;
+    var q = c.from('orders').select('*').order('created_at', { ascending: false }).limit(60);
     if (u.role === 'courier') q = q.or('courier_id.eq.' + u.id + ',and(courier_id.is.null,status.eq.confirmed)');
     else if (u.role !== 'admin') q = q.eq('customer_id', u.id);
     var r = await q;
@@ -654,16 +698,15 @@ window.WZDB = (function(){
   async function createOrder(o){
     var u = await me(); if (!u) return null;
     var row = {
-      customer_id: u.id,
       kind: o.type || 'deliver',
       title: o.title || 'طلب',
       pickup_address: o.from || '—',
       dropoff_address: o.to || '—',
       customer_name: o.customer || (u.profile && u.profile.full_name) || '',
       customer_phone: o.phone || (u.profile && u.profile.phone) || '',
-      payment_method: o.method === 'etisalat' || o.method === 'instapay' || o.method === 'vodafone' ? o.method : 'cash',
-      status: 'pending_price'
+      payment_method: o.method === 'etisalat' || o.method === 'instapay' || o.method === 'vodafone' ? o.method : 'cash'
     };
+    if (o.notes) row.notes = o.notes;
     if (o.lat != null && o.lng != null && o.lat !== '' && o.lng !== '') {
       row.pickup_lat = Number(o.lat); row.pickup_lng = Number(o.lng);
     }
@@ -681,7 +724,8 @@ window.WZDB = (function(){
       if (!hit) return null; uuid = hit.uuid;
     }
     lastErr = '';
-    var r = await sb.from('orders').update(patch).eq('id', uuid).select().single();
+    var c = sb || await ready; if (!c) return null;
+    var r = await c.from('orders').update(patch).eq('id', uuid).select().single();
     if (r.error) { lastErr = r.error.message || 'update failed'; return null; }
     return mapOrder(r.data);
   }
@@ -689,8 +733,34 @@ window.WZDB = (function(){
   function setPrice(id, price){ return update(id, { price: price, delivery_fee: price, status: 'awaiting_payment' }); }
 
   async function settings(){
-    if (!sb) return null;
-    try { var r = await sb.from('payment_settings').select('*').maybeSingle(); return (r && r.data) || null; } catch(e){ return null; }
+    var c = sb || await ready; if (!c) return null;
+    try { var r = await c.from('payment_settings').select('*').maybeSingle(); return (r && r.data) || null; } catch(e){ return null; }
+  }
+  // the two payment RPCs own the status move so a customer cannot write status directly
+  async function submitProof(orderId, o){
+    var c = sb || await ready; if (!c) { lastErr = 'مفيش اتصال'; return null; }
+    o = o || {};
+    var r = await c.rpc('submit_payment_proof', { p_order_id: orderId, p_method: o.method || 'wallet',
+                        p_amount: o.amount != null ? Number(o.amount) : null, p_receipt_path: o.receipt || null });
+    if (r.error) { lastErr = r.error.message || 'rpc failed'; return null; }
+    return r.data || true;
+  }
+  async function payCash(orderId){
+    var c = sb || await ready; if (!c) { lastErr = 'مفيش اتصال'; return null; }
+    var r = await c.rpc('pay_cash', { p_order_id: orderId });
+    if (r.error) { lastErr = r.error.message || 'rpc failed'; return null; }
+    return r.data || true;
+  }
+  // the customer's transfer receipt: one row in payment_proofs, the admin approves it
+  async function proof(orderId, o){
+    var u = await me(); if (!u) { lastErr = 'مفيش جلسة'; return null; }
+    var c = sb || await ready; if (!c) { lastErr = 'مفيش اتصال'; return null; }
+    o = o || {};
+    var row = { order_id: orderId, uploaded_by: u.id, method: o.method || 'wallet',
+                amount: o.amount != null ? Number(o.amount) : null, receipt_path: o.receipt || null };
+    var r = await c.from('payment_proofs').insert(row).select().single();
+    if (r.error) { lastErr = r.error.message || 'insert failed'; return null; }
+    return r.data;
   }
   async function saveSettings(row){
     if (!sb) return null;
@@ -768,7 +838,7 @@ window.WZDB = (function(){
   }
 
   return { sb: sb, lastError: lastError, customers: customers, createAccount: createAccount, session: session, me: me, orders: orders, createOrder: createOrder, update: update,
-           setStatus: setStatus, setPrice: setPrice, settings: settings, saveSettings: saveSettings,
+           setStatus: setStatus, setPrice: setPrice, settings: settings, saveSettings: saveSettings, proof: proof, submitProof: submitProof, payCash: payCash,
            couriers: couriers, favorites: favorites, addFavorite: addFavorite, removeFavorite: removeFavorite,
            pageStatus: pageStatus, mapOrder: mapOrder };
 })();
@@ -794,6 +864,15 @@ window.WZDB = (function(){
   if (ab) ab.addEventListener('click', function(){
     AV = !AV; localStorage.setItem('wz_driver_available', AV ? '1' : '0'); paintAvail();
     toast(AV ? 'انت متاح دلوقتي، الطلبات هتوصلك' : 'قفلت الاستقبال مؤقتًا');
+    // availability is a fact about the account, so it is written to the row as well
+    try {
+      if (window.WZDB && WZDB.sb && WZDB.me) WZDB.me().then(function(m){
+        if (!m) return;
+        WZDB.sb.from('courier_availability')
+          .upsert({ profile_id: m.id, is_available: AV, is_online: AV, updated_at: new Date().toISOString() }, { onConflict: 'profile_id' })
+          .then(function(){}, function(){});
+      }, function(){});
+    } catch(e) {}
   });
   paintAvail();
 
@@ -986,6 +1065,10 @@ window.WZDB = (function(){
         }, function(){});
       } catch(e) {}
     });
+    var back = document.getElementById('accBack');
+    if (back) back.addEventListener('click', function(){ show(false); });
+    var avBtn = document.getElementById('accAvailBtn');
+    if (avBtn) avBtn.addEventListener('click', function(){ var a = document.getElementById('avail'); if (a) a.click(); });
     var out = document.getElementById('drvSignOut');
     if (out) out.addEventListener('click', function(){
       out.disabled = true;
