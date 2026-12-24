@@ -540,7 +540,8 @@ img,svg{max-width:100%}
             </div>
           </div>
           <p class="cur__pay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.6" y="6.4" width="18.8" height="11.2" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6.2 9.4v5.2M17.8 9.4v5.2"/></svg><span id="curPay">الدفع عند الاستلام</span></p>
-          <p class="cur__items"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 8h14.8l-1.2 11.2H5.8z"/><path d="M8.8 8V6.4a3.2 3.2 0 0 1 6.4 0V8"/></svg><span id="curItems">٣ أصناف • كشري ٢ + عصير ٢ • ٢٥٠ ج.م</span></p>
+          <p class="cur__items" id="curPriceRow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.4v15.2M15.6 8.2c0-1.6-1.6-2.6-3.6-2.6s-3.6 1-3.6 2.6 1.6 2.4 3.6 2.6 3.6 1 3.6 2.6-1.6 2.6-3.6 2.6-3.6-1-3.6-2.6"/></svg><span id="curPrice">السعر لسه</span></p>
+          <p class="cur__items"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 8h14.8l-1.2 11.2H5.8z"/><path d="M8.8 8V6.4a3.2 3.2 0 0 1 6.4 0V8"/></svg><span id="curItems">طلب</span></p>
           <div class="cact">
             <a class="cact__call" id="callCust" href="tel:01001234567"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.4 3.8h2.3l1.1 2.9-1.6 1.1a10.6 10.6 0 0 0 5.9 5.9l1.1-1.6 2.9 1.1v2.3a2 2 0 0 1-2.2 2A16.7 16.7 0 0 1 5.4 6a2 2 0 0 1 2-2.2z"/></svg>اتصل بالعميل</a>
             <a class="cact__shop" id="callShop" href="tel:+20223456789"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.4 3.8h2.3l1.1 2.9-1.6 1.1a10.6 10.6 0 0 0 5.9 5.9l1.1-1.6 2.9 1.1v2.3a2 2 0 0 1-2.2 2A16.7 16.7 0 0 1 5.4 6a2 2 0 0 1 2-2.2z"/></svg>اتصل بالمحل</a>
@@ -730,7 +731,7 @@ window.WZDB = (function(){
       toLat: fixPair(o.dropoff_lat, o.dropoff_lng).lat, toLng: fixPair(o.dropoff_lat, o.dropoff_lng).lng,
       customer: o.customer_name,
       phone: o.customer_phone,
-      method: o.payment_method || 'cash',
+      method: o.payment_method || '',
       price: o.price != null ? Number(o.price) : (o.delivery_fee != null ? Number(o.delivery_fee) : null),
       status: pageStatus(o.status),
       dbStatus: o.status,
@@ -1141,15 +1142,17 @@ window.WZDB = (function(){
     txt('#curToM', rw.dropoff_notes || '');
     txt('#curKm', '');
     var km = document.getElementById('curKm'); if (km) km.style.display = 'none';
-    txt('#curPay', METHOD[o.method] || METHOD.cash);
-    txt('#curItems', (o.title || 'طلب') + (o.price ? ' • ' + ar(o.price) + ' ج.م' : ''));
+    txt('#curPay', METHOD[o.method] || 'طريقة الدفع مش متسجلة');
+    var prEl = document.getElementById('curPrice');
+    if (prEl) prEl.textContent = o.price != null && o.price !== '' ? (ar(o.price) + ' ج.م') : 'السعر لسه';
+    txt('#curItems', (o.title || 'طلب'));
     var tel = (o.phone || '');
     var c1 = $('#callCust'); if (c1) c1.setAttribute('href', 'tel:' + tel);
     var c2 = $('#callShop'); if (c2) { if (o.raw && o.raw.shop_phone) c2.setAttribute('href', 'tel:' + o.raw.shop_phone); else c2.style.display = 'none'; }
     // cash collection: only a cash order, only at arrived/delivered, and only once
     var cb = document.getElementById('stCash');
     if (cb) {
-      var isCash = ((o.raw && o.raw.payment_method) || o.method || 'cash') === 'cash';
+      var isCash = (((o.raw && o.raw.payment_method) || o.method || '') === 'cash');   // exact value only: a wallet name is never COD
       var rw0 = o.raw || {};
       var collected = !!rw0.cash_collected_at;
       var amt = rw0.cash_amount != null ? Number(rw0.cash_amount) : (o.price || 0);
