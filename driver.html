@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="wasali-build" content="wz-driver-2026-12-24-2">
+<meta name="wasali-build" content="wz-driver-2026-12-24-3">
 <meta name="theme-color" content="#FB6410">
 <title>وصلي — طلبات المندوب</title>
 <style>
@@ -1055,6 +1055,7 @@ window.WZDB = (function(){
     shareBusy = true;
     navigator.geolocation.getCurrentPosition(function(p){
       var c = p.coords;
+      try { driverEta(c.latitude, c.longitude); } catch(e) {}
       var row = { order_id: o.uuid, lat: c.latitude, lng: c.longitude,
                   heading: (c.heading != null && isFinite(c.heading)) ? c.heading : null,
                   speed: (c.speed != null && isFinite(c.speed)) ? c.speed : null,
@@ -1080,6 +1081,66 @@ window.WZDB = (function(){
       shareNote('مقدرناش نقرا موقعك — اسمح بالوصول للموقع من المتصفح');
     }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 });
   }
+  // ---- distance and time to the next stop, from the courier's own last fix.
+  // Reused for both legs: the shop before pickup, the customer's address after it.
+  var dEta = { at: 0, lat: null, lng: null, busy: false, cache: {} };
+  function arE(v){ return String(v == null ? '' : v).replace(/[0-9]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'[+d]; }); }
+  function havE(a, b){
+    var R = 6371000, r = Math.PI / 180;
+    var dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
+    var h = Math.sin(dLat/2)*Math.sin(dLat/2) + Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dLng/2)*Math.sin(dLng/2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  function stopPoint(){
+    var o = current(); if (!o) return null;
+    var after = ['picked_up', 'on_the_way', 'arrived'].indexOf(o.dbStatus) !== -1;
+    if (after) return (o.toLat != null && o.toLng != null) ? [Number(o.toLat), Number(o.toLng)] : null;
+    return (o.lat != null && o.lng != null) ? [Number(o.lat), Number(o.lng)] : null;
+  }
+  function paintDriverEta(txt){
+    var km = document.getElementById('curKm');
+    if (!km) return;
+    if (!txt) { km.textContent = ''; km.style.display = 'none'; return; }
+    km.textContent = txt; km.style.display = '';
+  }
+  function driverEta(lat, lng){
+    var to = stopPoint();
+    if (!to) { paintDriverEta(''); return; }
+    var o0 = current();
+    var after = !!(o0 && ['picked_up', 'on_the_way', 'arrived'].indexOf(o0.dbStatus) !== -1);
+    var now = Date.now();
+    var moved = (dEta.lat == null) ? 1e9 : havE([dEta.lat, dEta.lng], [lat, lng]);
+    // a GPS tick every 20 s is not a reason to re-route: 100 m of movement or 30 s, whichever comes first
+    if (now - dEta.at < 30000 && moved < 100) return;
+    if (dEta.busy) return;
+    dEta.busy = true; dEta.at = now; dEta.lat = lat; dEta.lng = lng;
+    var key = lat.toFixed(3) + ',' + lng.toFixed(3) + '>' + to[0].toFixed(3) + ',' + to[1].toFixed(3);
+    var done = function(res){
+      dEta.busy = false;
+      var kmTxt = arE(Math.round((res.m / 1000) * 10) / 10) + ' كم';
+      var minTxt;
+      if (res.sec < 60) minTxt = 'أقل من دقيقة';
+      else {
+        var min = Math.round(res.sec / 60);
+        if (min < 60) minTxt = arE(min) + (min <= 10 ? ' دقايق' : ' دقيقة');
+        else { var hh = Math.floor(min / 60), mm = min % 60; minTxt = arE(hh) + ' ساعة' + (mm ? ' و' + arE(mm) + ' دقيقة' : ''); }
+      }
+      paintDriverEta((res.src === 'line' ? 'تقريبًا ' : '') + kmTxt + ' / ' + minTxt + (after ? ' للتسليم' : ' للاستلام'));
+    };
+    if (dEta.cache[key]) return done(dEta.cache[key]);
+    var url = 'https://router.project-osrm.org/route/v1/driving/' + lng.toFixed(6) + ',' + lat.toFixed(6) + ';' + to[1].toFixed(6) + ',' + to[0].toFixed(6) + '?overview=false&alternatives=false&steps=false';
+    fetch(url, { mode: 'cors' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      var rt = j && j.routes && j.routes[0];
+      if (!rt || !isFinite(rt.duration) || !isFinite(rt.distance)) throw new Error('no route');
+      var res = { sec: rt.duration, m: rt.distance, src: 'route' };
+      dEta.cache[key] = res; done(res);
+    }).catch(function(){
+      var d = havE([lat, lng], to);
+      var res = { sec: d / 1000 / 25 * 3600, m: d, src: 'line' };
+      dEta.cache[key] = res; done(res);
+    });
+  }
+
   function startShare(){ if (shareTimer) return; pushPosition(); shareTimer = setInterval(pushPosition, 20000); }
   function stopShare(){ if (shareTimer) { clearInterval(shareTimer); shareTimer = null; } }
 
@@ -1166,6 +1227,7 @@ window.WZDB = (function(){
   }
 
   function paintCurrent(){
+    try { if (dEta.lat != null) { dEta.at = 0; driverEta(dEta.lat, dEta.lng); } } catch(e) {}
     var o = current(), card = $('#current'), empty = $('#curEmpty');
     if (!o) { if (card) card.style.display = 'none'; if (empty) empty.style.display = ''; return; }
     if (card) card.style.display = '';
